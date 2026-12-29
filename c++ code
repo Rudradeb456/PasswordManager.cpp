@@ -1,0 +1,397 @@
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <regex>
+#include <string>
+#include <vector>
+
+using namespace std;
+
+struct User {
+    string userName;
+    string password;
+    string accountName;
+};
+
+ostream &operator<<(ostream &out, const User &data) {
+    out << "-------------------------------" << endl;
+    out << "User Name    : " << data.userName << endl;
+    out << "Password     : " << data.password << endl;
+    out << "Account Name : " << data.accountName << endl;
+    return out;
+}
+
+bool isValidEmail(const string &email) {
+    const regex valid(R"(^[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9-.]+$)");
+    return regex_match(email, valid);
+}
+
+string passwordStrengthChecker(const string &password) {
+    bool hasLower = false;
+    bool hasUpper = false;
+    bool hasDigit = false;
+    bool hasSpecial = false;
+    int lengthScore = (password.length() >= 8) ? 1 : 0;
+    const string specialChars = "!@#$%^&*()-+";
+
+    for (unsigned char ch : password) {
+        if (islower(ch)) {
+            hasLower = true;
+        } else if (isupper(ch)) {
+            hasUpper = true;
+        } else if (isdigit(ch)) {
+            hasDigit = true;
+        } else if (specialChars.find(static_cast<char>(ch)) != string::npos) {
+            hasSpecial = true;
+        }
+    }
+
+    int score = (hasLower ? 1 : 0) + (hasUpper ? 1 : 0) +
+                (hasDigit ? 1 : 0) + (hasSpecial ? 1 : 0) + lengthScore;
+
+    if (score >= 5) {
+        return "Strong";
+    }
+    if (score >= 3) {
+        return "Medium";
+    }
+    return "Weak";
+}
+
+class PasswordManager {
+private:
+    string loginUserName;
+    string loginPassword;
+    vector<User> listOfUsers;
+
+    void clearScreen() const {
+#ifdef _WIN32
+        system("cls");
+#else
+        system("clear");
+#endif
+    }
+
+    int readChoice() const {
+        int choice;
+        while (!(cin >> choice)) {
+            cin.clear();
+            cin.ignore(numeric_limits<streamsize>::max(), '\n');
+            cout << "Invalid input. Enter a number: ";
+        }
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');
+        return choice;
+    }
+
+public:
+    void xorEncryptDecrypt(string &data, char key) const;
+    void saveToFile();
+    void loadFromFile();
+    void mainMenu();
+    void addUser();
+    void deleteUser();
+    void updateUser();
+    void displayUsers() const;
+    void searchUser() const;
+    void logout();
+    void passwordCheck(const string &password) const;
+    void loginMainMenu();
+    void registerUser();
+    void login();
+};
+
+void PasswordManager::xorEncryptDecrypt(string &data, char key) const {
+    for (char &ch : data) {
+        ch ^= key;
+    }
+}
+
+void PasswordManager::saveToFile() {
+    ofstream file(loginUserName + ".txt");
+    if (!file.is_open()) {
+        cout << "Unable to open file for writing." << endl;
+        return;
+    }
+
+    const char key = 'K';
+    string encUser = loginUserName;
+    string encPass = loginPassword;
+    xorEncryptDecrypt(encUser, key);
+    xorEncryptDecrypt(encPass, key);
+
+    file << encUser << "\n" << encPass << "\n";
+    for (const auto &user : listOfUsers) {
+        string u = user.userName;
+        string p = user.password;
+        string a = user.accountName;
+        xorEncryptDecrypt(u, key);
+        xorEncryptDecrypt(p, key);
+        xorEncryptDecrypt(a, key);
+        file << u << "\n" << p << "\n" << a << "\n";
+    }
+}
+
+void PasswordManager::loadFromFile() {
+    ifstream file(loginUserName + ".txt");
+    if (!file.is_open()) {
+        cout << "Unable to open file for reading." << endl;
+        return;
+    }
+
+    listOfUsers.clear();
+    const char key = 'K';
+    string encUser, encPass;
+    if (getline(file, encUser) && getline(file, encPass)) {
+        xorEncryptDecrypt(encUser, key);
+        xorEncryptDecrypt(encPass, key);
+        loginUserName = encUser;
+        loginPassword = encPass;
+    }
+
+    User user;
+    while (getline(file, user.userName) &&
+           getline(file, user.password) &&
+           getline(file, user.accountName)) {
+        xorEncryptDecrypt(user.userName, key);
+        xorEncryptDecrypt(user.password, key);
+        xorEncryptDecrypt(user.accountName, key);
+        listOfUsers.push_back(user);
+    }
+}
+
+void PasswordManager::addUser() {
+    User newUser;
+    cout << "------------------------------" << endl;
+    cout << "Adding a new user..." << endl;
+    cout << "Enter username     : ";
+    getline(cin, newUser.userName);
+    cout << "Enter password     : ";
+    getline(cin, newUser.password);
+    cout << "Enter account name : ";
+    getline(cin, newUser.accountName);
+
+    passwordCheck(newUser.password);
+
+    string lowerAcc = newUser.accountName;
+    for (char &ch : lowerAcc) {
+        ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
+    }
+
+    if (lowerAcc == "gmail" || lowerAcc == "email") {
+        if (!isValidEmail(newUser.userName)) {
+            cout << "Email id is invalid. Try again." << endl;
+            return;
+        }
+    }
+
+    listOfUsers.push_back(newUser);
+    cout << "User added successfully!" << endl;
+}
+
+void PasswordManager::deleteUser() {
+    string userName;
+    cout << "Enter username to delete : ";
+    getline(cin, userName);
+
+    auto it = remove_if(listOfUsers.begin(), listOfUsers.end(),
+                        [&](const User &u) { return u.userName == userName; });
+    if (it != listOfUsers.end()) {
+        listOfUsers.erase(it, listOfUsers.end());
+        cout << "User deleted successfully!" << endl;
+    } else {
+        cout << "User not found." << endl;
+    }
+}
+
+void PasswordManager::updateUser() {
+    string userName;
+    cout << "Enter username to update : ";
+    getline(cin, userName);
+
+    for (auto &user : listOfUsers) {
+        if (user.userName == userName) {
+            cout << "Enter new password : ";
+            getline(cin, user.password);
+            passwordCheck(user.password);
+            cout << "User updated successfully!" << endl;
+            return;
+        }
+    }
+    cout << "User not found." << endl;
+}
+
+void PasswordManager::displayUsers() const {
+    if (listOfUsers.empty()) {
+        cout << "Database is empty." << endl;
+        return;
+    }
+    for (const auto &user : listOfUsers) {
+        cout << user;
+    }
+}
+
+void PasswordManager::searchUser() const {
+    string userName;
+    cout << "Enter username to search : ";
+    getline(cin, userName);
+
+    bool found = false;
+    for (const auto &user : listOfUsers) {
+        if (user.userName == userName) {
+            cout << user;
+            found = true;
+        }
+    }
+    if (!found) {
+        cout << "User not found." << endl;
+    }
+}
+
+void PasswordManager::logout() {
+    cout << "Logging out..." << endl;
+    saveToFile();
+    loginUserName.clear();
+    loginPassword.clear();
+    listOfUsers.clear();
+    cout << "Logged out successfully!" << endl;
+}
+
+void PasswordManager::passwordCheck(const string &password) const {
+    cout << "Password strength: " << passwordStrengthChecker(password) << endl;
+    if (none_of(password.begin(), password.end(), [](unsigned char c) { return isupper(c); })) {
+        cout << "Tip: add at least one uppercase letter." << endl;
+    } else if (none_of(password.begin(), password.end(), [](unsigned char c) { return islower(c); })) {
+        cout << "Tip: add at least one lowercase letter." << endl;
+    } else if (none_of(password.begin(), password.end(), [](unsigned char c) { return isdigit(c); })) {
+        cout << "Tip: add at least one digit." << endl;
+    } else if (password.find_first_of("!@#$%^&*()-+") == string::npos) {
+        cout << "Tip: add at least one special character." << endl;
+    } else if (password.length() < 8) {
+        cout << "Tip: use at least 8 characters." << endl;
+    }
+}
+
+void PasswordManager::loginMainMenu() {
+    int choice;
+    do {
+        cout << "Welcome to the Password Manager!" << endl;
+        cout << "-------------------------" << endl;
+        cout << "1. Register" << endl;
+        cout << "2. Login" << endl;
+        cout << "3. Exit" << endl;
+        cout << "Please select an option : ";
+        choice = readChoice();
+        clearScreen();
+
+        switch (choice) {
+            case 1:
+                registerUser();
+                break;
+            case 2:
+                login();
+                break;
+            case 3:
+                cout << "Exiting the program." << endl;
+                break;
+            default:
+                cout << "Invalid choice. Please try again." << endl;
+        }
+    } while (choice != 3);
+}
+
+void PasswordManager::registerUser() {
+    string inputUserName, inputPassword;
+    cout << "Enter username : ";
+    getline(cin, inputUserName);
+    cout << "Enter password : ";
+    getline(cin, inputPassword);
+
+    ifstream checkFile(inputUserName + ".txt");
+    if (checkFile.is_open()) {
+        cout << "Username already exists. Please choose a different username." << endl;
+        return;
+    }
+
+    loginUserName = inputUserName;
+    loginPassword = inputPassword;
+    listOfUsers.clear();
+    saveToFile();
+    cout << "User registered successfully!" << endl;
+}
+
+void PasswordManager::login() {
+    string inputUserName, inputPassword;
+    cout << "Enter username : ";
+    getline(cin, inputUserName);
+
+    ifstream checkFile(inputUserName + ".txt");
+    if (!checkFile.is_open()) {
+        cout << "Username not found. Please register first." << endl;
+        return;
+    }
+    checkFile.close();
+
+    loginUserName = inputUserName;
+    loadFromFile();
+
+    cout << "Enter password : ";
+    getline(cin, inputPassword);
+
+    if (inputPassword == loginPassword) {
+        cout << "Login successful!" << endl;
+        mainMenu();
+    } else {
+        cout << "Incorrect password. Please try again." << endl;
+        loginUserName.clear();
+        loginPassword.clear();
+        listOfUsers.clear();
+    }
+}
+
+void PasswordManager::mainMenu() {
+    int choice;
+    do {
+        cout << "--------------------------------" << endl;
+        cout << "1. Add User" << endl;
+        cout << "2. Delete User" << endl;
+        cout << "3. Update User" << endl;
+        cout << "4. Display Users" << endl;
+        cout << "5. Search User" << endl;
+        cout << "6. Logout" << endl;
+        cout << "Please select an option : ";
+        choice = readChoice();
+        clearScreen();
+
+        switch (choice) {
+            case 1:
+                addUser();
+                break;
+            case 2:
+                deleteUser();
+                break;
+            case 3:
+                updateUser();
+                break;
+            case 4:
+                displayUsers();
+                break;
+            case 5:
+                searchUser();
+                break;
+            case 6:
+                logout();
+                break;
+            default:
+                cout << "Invalid choice. Please try again." << endl;
+        }
+    } while (choice != 6);
+}
+
+int main() {
+    PasswordManager pm;
+    pm.loginMainMenu();
+    return 0;
+}
